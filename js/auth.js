@@ -272,42 +272,54 @@ async function upsertUserProfileAndFetchRole(session) {
     const avatarUrl = meta.avatar_url || meta.picture || '';
 
     try {
-        // 1. Fetch existing profile to check role
-        const { data: profile, error: fetchErr } = await client
-            .from('users')
-            .select('role')
-            .eq('id', session.user.id)
-            .maybeSingle();
-            
-        if (fetchErr) {
+        // 1. Authoritative RBAC: check public.app_access first, falling back to public.users
+        const [{ data: accessRows }, { data: profile, error: fetchErr }] = await Promise.all([
+            client
+                .from('app_access')
+                .select('app_name, app_role, school_id, is_active')
+                .eq('user_id', session.user.id)
+                .in('app_name', ['teacher', 'diary', 'teacher_diary'])
+                .eq('is_active', true),
+            client
+                .from('users')
+                .select('role, school_id')
+                .eq('id', session.user.id)
+                .maybeSingle()
+        ]);
+
+        const activeAccess = Array.isArray(accessRows) && accessRows.length > 0 ? accessRows[0] : null;
+        if (activeAccess && activeAccess.school_id) {
+            window.currentDiarySchoolId = activeAccess.school_id;
+        } else if (profile && profile.school_id) {
+            window.currentDiarySchoolId = profile.school_id;
+        }
+
+        if (fetchErr && !activeAccess) {
             console.warn('GET /users error (preserving existing role):', fetchErr);
             return { role: fallbackRole };
         }
-            
+
+        const dbRole = (activeAccess && activeAccess.app_role) || (profile && profile.role) || fallbackRole;
+
         if (!profile) {
-            // 2. If it doesn't exist in DB, create initial profile with fallbackRole (defaulting to teacher only if no role previously known)
             await client.from('users').upsert({
                 id: session.user.id,
                 email: email,
                 name: name,
-                avatar_url: avatarUrl,
-                role: fallbackRole
+                avatar_url: avatarUrl
             }, { onConflict: 'id' });
-            return { role: fallbackRole };
+            return { role: dbRole };
         } else {
-            // Update name, avatar while strictly preserving DB role
-            const userRole = profile.role || fallbackRole;
             await client.from('users').upsert({
                 id: session.user.id,
                 email: email,
                 name: name,
                 avatar_url: avatarUrl,
-                role: userRole,
                 updated_at: new Date().toISOString()
             }, { onConflict: 'id' });
-            
+
             return {
-                role: userRole
+                role: dbRole
             };
         }
     } catch (err) {

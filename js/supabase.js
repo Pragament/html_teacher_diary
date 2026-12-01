@@ -492,21 +492,26 @@ async function syncSlowLearnerToSupabase(entries, targetDate) {
             if (delError) console.warn('Warning clearing slow learner entries for date:', delError);
         }
 
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         const validEntries = entries.filter(e => e.studentName && e.studentName.trim());
-        const rows = validEntries.map(e => ({
-            id: e.id,
-            teacher_id: session.user.id,
-            date: e.date || targetDate,
-            class_name: e.className || '',
-            section: e.section || '',
-            student_id: e.studentId || '',
-            student_name: e.studentName.trim(),
-            subject: e.subject || '',
-            learning_gap: e.learningGap || '',
-            strategy: e.strategy || '',
-            progress: e.progress || '',
-            next_step: e.nextStep || ''
-        }));
+        const rows = validEntries.map(e => {
+            const candidateUuid = e.studentUuid || (uuidRegex.test(String(e.studentId || '')) ? String(e.studentId) : null);
+            return {
+                id: e.id,
+                teacher_id: session.user.id,
+                date: e.date || targetDate,
+                class_name: e.className || '',
+                section: e.section || '',
+                student_id: e.studentId || '',
+                student_uuid: uuidRegex.test(String(candidateUuid || '')) ? candidateUuid : null,
+                student_name: e.studentName.trim(),
+                subject: e.subject || '',
+                learning_gap: e.learningGap || '',
+                strategy: e.strategy || '',
+                progress: e.progress || '',
+                next_step: e.nextStep || ''
+            };
+        });
 
         if (rows.length === 0) return { ok: true };
 
@@ -548,6 +553,7 @@ async function fetchSlowLearnerFromSupabase(targetDate) {
             className: row.class_name,
             section: row.section,
             studentId: row.student_id,
+            studentUuid: row.student_uuid || null,
             studentName: row.student_name,
             subject: row.subject,
             learningGap: row.learning_gap,

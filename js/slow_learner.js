@@ -178,7 +178,19 @@ function addSlowLearnerRow(data = {}) {
     const rowId = data.id || generateUUID();
     tr.setAttribute('data-id', escapeHtml(rowId));
 
-    const classOpts = [1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}" ${data.className === String(n) ? 'selected' : ''}>${n}</option>`).join('');
+    const classSet = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    (window.studentsDB || []).forEach(s => {
+        if (s && s.class && String(s.class).trim()) classSet.add(String(s.class).trim());
+    });
+    if (data.className) classSet.add(String(data.className).trim());
+    const sortedClasses = Array.from(classSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const classOpts = sortedClasses.map(n => `<option value="${escapeHtml(n)}" ${data.className === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+    if (data.studentId) {
+        tr.dataset.studentId = data.studentId;
+    }
+    if (data.studentUuid) {
+        tr.dataset.studentUuid = data.studentUuid;
+    }
     
     tr.innerHTML = `
         <td>
@@ -266,6 +278,8 @@ function collectRowsFromDOM() {
         const className = tr.querySelector('.sl-input-class')?.value || '';
         const section = tr.querySelector('.sl-input-section')?.value.trim() || '';
         const studentName = tr.querySelector('.sl-input-name')?.value.trim() || '';
+        const studentId = tr.dataset.studentId || '';
+        const studentUuid = tr.dataset.studentUuid || '';
         const subject = tr.querySelector('.sl-input-subject')?.value.trim() || '';
         const learningGap = tr.querySelector('.sl-textarea-gap')?.value.trim() || '';
         const strategy = tr.querySelector('.sl-textarea-strategy')?.value.trim() || '';
@@ -283,6 +297,8 @@ function collectRowsFromDOM() {
             date,
             className,
             section,
+            studentId,
+            studentUuid,
             studentName,
             subject,
             learningGap,
@@ -538,7 +554,11 @@ function handleStudentSearchInput(input) {
     matches = matches.filter(s => s.section.toLowerCase() === rowSec);
     
     if (search) {
-        matches = matches.filter(s => s.name.toLowerCase().includes(search));
+        matches = matches.filter(s =>
+            (s.name && s.name.toLowerCase().includes(search)) ||
+            (s.admissionNumber && s.admissionNumber.toLowerCase().includes(search)) ||
+            (s.rollNo && String(s.rollNo).toLowerCase().includes(search))
+        );
     }
     
     if (matches.length === 0) {
@@ -565,11 +585,15 @@ function handleStudentSearchInput(input) {
     matches.forEach(student => {
         const item = document.createElement('div');
         item.className = 'autocomplete-item';
-        item.innerHTML = `<span style="opacity:0.5; width:20px; display:inline-block;">${student.rollNo || ''}</span> ${student.name}`;
+        const admTag = student.admissionNumber ? ` <span style="opacity:0.65; font-size:11px;">(${escapeHtml(student.admissionNumber)})</span>` : '';
+        item.innerHTML = `<span style="opacity:0.5; width:28px; display:inline-block;">${escapeHtml(student.rollNo || '')}</span> ${escapeHtml(student.name)}${admTag}`;
         
         item.onmousedown = (e) => {
             e.preventDefault(); // prevent blur
             input.value = student.name;
+            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+            tr.dataset.studentId = student.admissionNumber || student.id || '';
+            tr.dataset.studentUuid = uuidRegex.test(String(student.id || '')) ? String(student.id) : '';
             dropdown.style.display = 'none';
         };
         
