@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/slow_learner.css?v=2.0" />
+    <link rel="stylesheet" href="css/slow_learner.css?v=2.1" />
 </head>
 
 <body>
@@ -33,6 +33,10 @@
             <div class="sl-date-input-wrap">
                 <label for="slHeaderDateInput">Date:</label>
                 <input type="date" id="slHeaderDateInput" onchange="handleDateChange()" />
+            </div>
+            <div class="sl-students-sync-wrap">
+                <span id="slStudentsStatusPill" class="sl-students-pill">⏳ Loading Ledger students...</span>
+                <button type="button" class="btn-sl-refresh-students" onclick="refreshSlowLearnerStudents(this)" title="Reload student directory from Supabase">↻</button>
             </div>
             <button type="button" class="btn-sl-add-row" onclick="addSlowLearnerRow()">
                 <span>+</span> Add Student Row
@@ -91,8 +95,8 @@
     <script src="js/env.js" defer></script>
     <script src="js/supabase.js?v=9.2" defer></script>
     <script src="js/auth.js?v=9.2" defer></script>
-    <script src="js/csv.js?v=9.3" defer></script>
-    <script src="js/slow_learner.js?v=9.2" defer></script>
+    <script src="js/csv.js?v=9.4" defer></script>
+    <script src="js/slow_learner.js?v=9.4" defer></script>
     <script>
         function runSlowLearnerInit() {
             if (typeof initSlowLearner === 'function') {

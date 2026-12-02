@@ -204,7 +204,7 @@ function addSlowLearnerRow(data = {}) {
         </td>
         <td>
             <div style="display: flex; align-items: center; gap: 4px; position: relative;">
-                <input type="text" class="sl-input sl-input-name" placeholder="Enter student name... (Type # to search)" value="${escapeHtml(data.studentName || '')}" oninput="handleStudentSearchInput(this)" onkeydown="handleStudentSearchKeydown(event, this)" autocomplete="off" />
+                <input type="text" class="sl-input sl-input-name" placeholder="Click or type name / Adm No..." value="${escapeHtml(data.studentName || '')}" onfocus="handleStudentSearchInput(this, true)" oninput="handleStudentSearchInput(this)" onkeydown="handleStudentSearchKeydown(event, this)" autocomplete="off" />
             </div>
         </td>
         <td>
@@ -432,6 +432,57 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
+function updateStudentsStatusPill() {
+    const pill = document.getElementById('slStudentsStatusPill');
+    if (!pill) return;
+    const count = Array.isArray(window.studentsDB) ? window.studentsDB.length : 0;
+    if (count > 0) {
+        pill.textContent = `👥 Ledger Students: ${count} loaded`;
+        pill.classList.remove('is-empty');
+    } else if (window.studentsDBReady) {
+        pill.textContent = '⚠️ No Ledger students loaded';
+        pill.classList.add('is-empty');
+    } else {
+        pill.textContent = '⏳ Loading Ledger students...';
+        pill.classList.remove('is-empty');
+    }
+}
+
+function refreshRowClassOptions() {
+    const classSet = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    (window.studentsDB || []).forEach(s => {
+        if (s && s.class && String(s.class).trim()) classSet.add(String(s.class).trim());
+    });
+    const sortedClasses = Array.from(classSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    document.querySelectorAll('#slModalRowsContainer tr.sl-row-item .sl-input-class').forEach(sel => {
+        const currentVal = sel.value;
+        if (currentVal) classSet.add(currentVal);
+        const opts = sortedClasses.map(n => `<option value="${escapeHtml(n)}" ${currentVal === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+        sel.innerHTML = `<option value="">-</option>${opts}`;
+        if (currentVal) sel.value = currentVal;
+    });
+}
+
+async function refreshSlowLearnerStudents(btn) {
+    const loadFn = window.loadStudentsFromSupabase || window.loadTestStudents || (typeof loadStudentsFromSupabase === 'function' ? loadStudentsFromSupabase : null);
+    if (!loadFn) return;
+    if (btn) btn.disabled = true;
+    try {
+        await loadFn();
+        updateStudentsStatusPill();
+        refreshRowClassOptions();
+        if (typeof showToast === 'function') {
+            const count = Array.isArray(window.studentsDB) ? window.studentsDB.length : 0;
+            showToast(`Loaded ${count} student(s) from Ledger database.`, count > 0 ? 'success' : 'warning');
+        }
+    } catch (err) {
+        console.error('Error refreshing student directory:', err);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 async function initSlowLearner() {
     if (isInitialized) return;
     isInitialized = true;
@@ -460,19 +511,15 @@ async function initSlowLearner() {
         if (schoolEl) schoolEl.textContent = window.App.school.schoolName;
     }
 
-    // 2. Load dataset and render
-    await loadAllSlowLearnerEntries();
-    renderSlowLearnerForDate(currentActiveDate);
+    // 2. Load Ledger student directory + Slow Learner dataset before rendering rows
+    const loadFn = window.loadStudentsFromSupabase || window.loadTestStudents || (typeof loadStudentsFromSupabase === 'function' ? loadStudentsFromSupabase : null);
+    await Promise.all([
+        loadAllSlowLearnerEntries(),
+        loadFn ? loadFn().catch(err => console.error('Error loading student autocomplete DB:', err)) : Promise.resolve()
+    ]);
 
-    // 3. Load student autocomplete database
-    const loadFn = window.loadTestStudents || (typeof loadTestStudents === 'function' ? loadTestStudents : null);
-    if (loadFn) {
-        try {
-            await loadFn();
-        } catch (error) {
-            console.error('Error loading student autocomplete DB:', error);
-        }
-    }
+    updateStudentsStatusPill();
+    renderSlowLearnerForDate(currentActiveDate);
 }
 
 // Expose functions globally
@@ -516,57 +563,78 @@ function getGlobalDropdown() {
     return dropdown;
 }
 
-function handleStudentSearchInput(input) {
+function normalizeClassToken(val) {
+    return String(val || '').trim().replace(/^(class|grade|std)\s*/i, '').toLowerCase();
+}
+
+async function handleStudentSearchInput(input, isFocus = false) {
     const tr = input.closest('tr');
     const dropdown = getGlobalDropdown();
-    const val = input.value;
-    
-    if (!val.startsWith('#')) {
-        dropdown.style.display = 'none';
-        return;
+    const val = input.value || '';
+
+    if (!isFocus) {
+        // Clear previous linked student identity if user edits text manually
+        delete tr.dataset.studentId;
+        delete tr.dataset.studentUuid;
     }
-    
+
     // Position dropdown below input correctly, relative to document
     const rect = input.getBoundingClientRect();
     dropdown.style.top = (rect.bottom + window.scrollY + 4) + 'px';
     dropdown.style.left = (rect.left + window.scrollX) + 'px';
-    dropdown.style.width = rect.width + 'px';
-    
-    if (!window.studentsDBReady) {
-        dropdown.innerHTML = '<div class="autocomplete-empty">⏳ Loading student list...</div>';
-        dropdown.style.display = 'block';
-        return;
+    dropdown.style.width = Math.max(rect.width, 340) + 'px';
+
+    if (!window.studentsDBReady || !Array.isArray(window.studentsDB) || window.studentsDB.length === 0) {
+        const loadFn = window.loadStudentsFromSupabase || window.loadTestStudents || (typeof loadStudentsFromSupabase === 'function' ? loadStudentsFromSupabase : null);
+        if (loadFn && !window.studentsDBReady) {
+            dropdown.innerHTML = '<div class="autocomplete-empty">⏳ Loading Ledger students...</div>';
+            dropdown.style.display = 'block';
+            await loadFn();
+            updateStudentsStatusPill();
+            refreshRowClassOptions();
+        }
     }
-    
-    const search = val.slice(1).trim().toLowerCase();
-    
+
+    const rawSearch = val.startsWith('#') ? val.slice(1) : val;
+    const search = rawSearch.trim().toLowerCase();
+
     const rowClass = tr.querySelector('.sl-input-class')?.value || '';
     const rowSec = tr.querySelector('.sl-input-section')?.value.trim().toLowerCase() || '';
-    
-    if (!rowClass || !rowSec) {
-        dropdown.innerHTML = '<div class="autocomplete-empty">Select Class and Section<br>to search students.</div>';
+
+    let matches = Array.isArray(window.studentsDB) ? window.studentsDB : [];
+    if (matches.length === 0) {
+        dropdown.innerHTML = '<div class="autocomplete-empty">No students found in Ledger database.<br>Ensure students are imported and click ↻.</div>';
         dropdown.style.display = 'block';
         return;
     }
-    
-    let matches = window.studentsDB || [];
-    matches = matches.filter(s => s.class == rowClass);
-    matches = matches.filter(s => s.section.toLowerCase() === rowSec);
-    
+
+    // Narrow by Class / Section only when selected on this row
+    if (rowClass) {
+        const targetClass = normalizeClassToken(rowClass);
+        matches = matches.filter(s => normalizeClassToken(s.class) === targetClass);
+    }
+    if (rowSec) {
+        matches = matches.filter(s => String(s.section || '').trim().toLowerCase() === rowSec);
+    }
+
     if (search) {
         matches = matches.filter(s =>
             (s.name && s.name.toLowerCase().includes(search)) ||
             (s.admissionNumber && s.admissionNumber.toLowerCase().includes(search)) ||
-            (s.rollNo && String(s.rollNo).toLowerCase().includes(search))
+            (s.rollNo && String(s.rollNo).toLowerCase().includes(search)) ||
+            (`${s.class || ''}-${s.section || ''}`.toLowerCase().includes(search))
         );
     }
-    
+
     if (matches.length === 0) {
-        dropdown.innerHTML = '<div class="autocomplete-empty">No students found</div>';
+        const scopeMsg = (rowClass || rowSec)
+            ? `No students in Class ${escapeHtml(rowClass || '*')}${rowSec ? '-' + escapeHtml(rowSec.toUpperCase()) : ''}. Clear Class/Sec to search all.`
+            : 'No matching students found.';
+        dropdown.innerHTML = `<div class="autocomplete-empty">${scopeMsg}</div>`;
         dropdown.style.display = 'block';
         return;
     }
-    
+
     dropdown.innerHTML = '';
 
     const header = document.createElement('div');
@@ -578,19 +646,43 @@ function handleStudentSearchInput(input) {
     header.style.letterSpacing = '0.5px';
     header.style.borderBottom = '1px solid var(--sl-border)';
     header.style.marginBottom = '4px';
-    header.innerHTML = `🔎 Search Class ${rowClass}-${rowSec.toUpperCase()} Students`;
+    const scopeLabel = rowClass
+        ? `Class ${escapeHtml(rowClass)}${rowSec ? '-' + escapeHtml(rowSec.toUpperCase()) : ''}`
+        : 'All Ledger Students';
+    header.innerHTML = `🔎 ${scopeLabel} (${matches.length})`;
     dropdown.appendChild(header);
 
-    // show matches
     matches.forEach(student => {
         const item = document.createElement('div');
         item.className = 'autocomplete-item';
+        const classSecTag = (student.class || student.section)
+            ? ` <span style="color:#a5b4fc; font-size:11px; margin-left:auto;">Class ${escapeHtml(student.class || '-')}${student.section ? '-' + escapeHtml(student.section) : ''}</span>`
+            : '';
         const admTag = student.admissionNumber ? ` <span style="opacity:0.65; font-size:11px;">(${escapeHtml(student.admissionNumber)})</span>` : '';
-        item.innerHTML = `<span style="opacity:0.5; width:28px; display:inline-block;">${escapeHtml(student.rollNo || '')}</span> ${escapeHtml(student.name)}${admTag}`;
-        
+        item.innerHTML = `<span style="opacity:0.55; min-width:30px; display:inline-block;">${escapeHtml(student.rollNo || '-')}</span><span>${escapeHtml(student.name)}${admTag}</span>${classSecTag}`;
+
         item.onmousedown = (e) => {
             e.preventDefault(); // prevent blur
             input.value = student.name;
+
+            // Auto-fill Class & Section from Ledger student record
+            const classSel = tr.querySelector('.sl-input-class');
+            const secInput = tr.querySelector('.sl-input-section');
+            if (classSel && student.class) {
+                const clsVal = String(student.class).trim();
+                const hasOpt = Array.from(classSel.options).some(opt => opt.value === clsVal);
+                if (!hasOpt) {
+                    const opt = document.createElement('option');
+                    opt.value = clsVal;
+                    opt.textContent = clsVal;
+                    classSel.appendChild(opt);
+                }
+                classSel.value = clsVal;
+            }
+            if (secInput && student.section) {
+                secInput.value = String(student.section).trim();
+            }
+
             const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
             tr.dataset.studentId = student.admissionNumber || student.id || '';
             tr.dataset.studentUuid = uuidRegex.test(String(student.id || '')) ? String(student.id) : '';
@@ -718,3 +810,4 @@ function handleStudentSearchKeydown(event, input) {
 window.handleStudentSearchInput = handleStudentSearchInput;
 window.handleSubjectSearchInput = handleSubjectSearchInput;
 window.handleStudentSearchKeydown = handleStudentSearchKeydown;
+window.refreshSlowLearnerStudents = refreshSlowLearnerStudents;

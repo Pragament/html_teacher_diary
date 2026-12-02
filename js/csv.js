@@ -120,6 +120,11 @@ async function loadStudentsFromSupabase() {
 
     if (!isOffline && client) {
         try {
+            const { data: { session } } = await client.auth.getSession();
+            if (!session) {
+                throw new Error('Authentication session not active');
+            }
+
             const { data, error } = await client
                 .from('students')
                 .select('id, school_id, admission_number, name, roll_number, class, section, father_name, phone, status')

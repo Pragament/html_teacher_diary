@@ -331,16 +331,55 @@ select.sl-input {
 
 /* ---------- STUDENT SEARCH UI ---------- */
 
+.sl-students-sync-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sl-students-pill {
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    padding: 6px 12px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.sl-students-pill.is-empty {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.btn-sl-refresh-students {
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    color: #e2e8f0;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.btn-sl-refresh-students:hover {
+    background: rgba(99, 102, 241, 0.25);
+}
+
 .student-autocomplete-dropdown {
     position: absolute;
     background: var(--sl-bg-topbar);
     border: 1px solid var(--sl-purple-primary);
     border-radius: 8px;
-    max-height: 200px;
+    max-height: 260px;
     overflow-y: auto;
     z-index: 1000; /* Increased to ensure it overlays everything */
     box-shadow: 0 10px 25px rgba(0,0,0,0.5);
-    min-width: 220px;
+    min-width: 340px;
     padding: 4px 0;
 }
 
