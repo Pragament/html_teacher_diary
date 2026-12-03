@@ -4,11 +4,13 @@
 
 CREATE TABLE IF NOT EXISTS public.slow_learner_entries (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  school_id UUID REFERENCES public.schools(id) DEFAULT public.ledger_school_id(),
   teacher_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
   date DATE NOT NULL,
   class_name TEXT DEFAULT '',
   section TEXT DEFAULT '',
   student_id TEXT DEFAULT '',
+  student_uuid UUID REFERENCES public.students(id) ON DELETE SET NULL,
   student_name TEXT NOT NULL,
   subject TEXT DEFAULT '',
   learning_gap TEXT DEFAULT '',
@@ -21,15 +23,19 @@ CREATE TABLE IF NOT EXISTS public.slow_learner_entries (
 
 CREATE INDEX IF NOT EXISTS idx_slow_learner_entries_teacher_date ON public.slow_learner_entries(teacher_id, date);
 CREATE INDEX IF NOT EXISTS idx_slow_learner_entries_class_section ON public.slow_learner_entries(class_name, section);
+CREATE INDEX IF NOT EXISTS idx_slow_learner_entries_school_student_uuid ON public.slow_learner_entries(school_id, student_uuid) WHERE student_uuid IS NOT NULL;
 
 -- Updated_at trigger function
 CREATE OR REPLACE FUNCTION public.set_updated_at()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
 BEGIN
   NEW.updated_at = now();
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$;
 
 CREATE TRIGGER update_slow_learner_entries_updated_at
 BEFORE UPDATE ON public.slow_learner_entries

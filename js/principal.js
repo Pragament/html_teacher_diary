@@ -51,11 +51,21 @@ async function fetchPrincipalKPIs() {
     try {
         const todayDateStr = new Date().toISOString().split('T')[0];
 
-        // 1. Total Teachers
-        const { count: teacherCount } = await client
-            .from('users')
+        // 1. Total Teachers (prefer active public.faculty shared with Ledger, fallback to users)
+        let teacherCount = null;
+        const { count: facCount, error: facErr } = await client
+            .from('faculty')
             .select('*', { count: 'exact', head: true })
-            .eq('role', 'teacher');
+            .eq('status', 'active');
+        if (!facErr && typeof facCount === 'number' && facCount > 0) {
+            teacherCount = facCount;
+        } else {
+            const { count: usrCount } = await client
+                .from('users')
+                .select('*', { count: 'exact', head: true })
+                .eq('role', 'teacher');
+            teacherCount = usrCount || 0;
+        }
         
         if (document.getElementById('kpiTotalTeachers')) {
             document.getElementById('kpiTotalTeachers').textContent = teacherCount || 0;

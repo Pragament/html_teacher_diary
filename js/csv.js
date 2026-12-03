@@ -91,47 +91,133 @@ function parseCSVLine(line) {
 }
 
 // ================================================================
-//  STUDENT DATA MOCK
+//  STUDENT DATA RETRIEVAL (Supabase-First, Consistent with Ledger)
 // ================================================================
 window.studentsDB = [];
 window.studentsDBReady = false;
 
-async function loadTestStudents() {
+const DIARY_STUDENTS_CACHE_KEY = 'teacherDiary.students';
+
+function mapLedgerStudentRow(s) {
+    return {
+        id: s.id || '',
+        admissionNumber: s.admission_number || s.admissionNumber || '',
+        name: s.name || '',
+        class: s.class || '',
+        section: s.section || '',
+        rollNo: s.roll_number || s.rollNo || '',
+        fatherName: s.father_name || s.fatherName || '',
+        phone: s.phone || '',
+        status: s.status || 'active'
+    };
+}
+
+async function loadStudentsFromSupabase() {
+    const isOffline = localStorage.getItem('offlineMode') === 'true';
+    const client = (typeof window.getSupabaseClient === 'function')
+        ? window.getSupabaseClient()
+        : (window.App && window.App.supabase ? window.App.supabase : null);
+
+    if (!isOffline && client) {
+        try {
+            const { data: { session } } = await client.auth.getSession();
+            if (!session) {
+                throw new Error('Authentication session not active');
+            }
+
+            const { data, error } = await client
+                .from('students')
+                .select('id, school_id, admission_number, name, roll_number, class, section, father_name, phone, status')
+                .order('name', { ascending: true });
+
+            if (error) throw error;
+
+            const db = (data || [])
+                .filter(s => (s.status || 'active') !== 'inactive')
+                .map(mapLedgerStudentRow);
+
+            window.studentsDB = db;
+            window.studentsDBReady = true;
+            try {
+                localStorage.setItem(DIARY_STUDENTS_CACHE_KEY, JSON.stringify(db));
+            } catch (e) {}
+            console.log(`Loaded ${db.length} active students from Supabase.`);
+            return db;
+        } catch (err) {
+            console.warn('Failed to fetch students from Supabase, checking local cache:', err.message || err);
+            try {
+                const cachedRaw = localStorage.getItem(DIARY_STUDENTS_CACHE_KEY);
+                if (cachedRaw) {
+                    const cached = JSON.parse(cachedRaw);
+                    if (Array.isArray(cached)) {
+                        window.studentsDB = cached;
+                        window.studentsDBReady = true;
+                        return cached;
+                    }
+                }
+            } catch (e) {}
+            window.studentsDB = [];
+            window.studentsDBReady = true;
+            return [];
+        }
+    }
+
+    // Explicit offline / demo mode fallback: cached students or sample CSV
+    try {
+        const cachedRaw = localStorage.getItem(DIARY_STUDENTS_CACHE_KEY);
+        if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw);
+            if (Array.isArray(cached) && cached.length > 0) {
+                window.studentsDB = cached;
+                window.studentsDBReady = true;
+                return cached;
+            }
+        }
+    } catch (e) {}
+
     try {
         const response = await fetch('data/test_students.csv');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = await response.text();
         const lines = text.split('\n').filter(l => l.trim());
-        if (lines.length < 2) return;
-        
+        if (lines.length < 2) {
+            window.studentsDB = [];
+            window.studentsDBReady = true;
+            return [];
+        }
+
         const header = lines[0].split(',').map(h => h.trim().toLowerCase());
-        const idIdx = header.indexOf('student_id');
+        const admIdx = header.indexOf('admission_no') !== -1 ? header.indexOf('admission_no') : header.indexOf('student_id');
         const nameIdx = header.indexOf('student_name');
         const classIdx = header.indexOf('class');
         const secIdx = header.indexOf('section');
-        const rollIdx = header.indexOf('roll_no');
-        
+        const rollIdx = header.indexOf('roll_number') !== -1 ? header.indexOf('roll_number') : header.indexOf('roll_no');
+
         const db = [];
         for (let i = 1; i < lines.length; i++) {
             const cols = parseCSVLine(lines[i]);
             if (cols.length < 2) continue;
             db.push({
-                id: cols[idIdx] || '',
+                id: cols[admIdx] || '',
+                admissionNumber: cols[admIdx] || '',
                 name: cols[nameIdx] || '',
                 class: cols[classIdx] || '',
                 section: cols[secIdx] || '',
-                rollNo: cols[rollIdx] || ''
+                rollNo: cols[rollIdx] || '',
+                status: 'active'
             });
         }
         window.studentsDB = db;
         window.studentsDBReady = true;
-        console.log(`Loaded ${db.length} students dynamically from CSV.`);
+        console.log(`Loaded ${db.length} students from offline CSV fallback.`);
         return db;
     } catch (e) {
-        console.error('Failed to load test_students.csv:', e);
+        console.error('Failed to load offline students CSV:', e);
         window.studentsDB = [];
         window.studentsDBReady = false;
-        throw e;
+        return [];
     }
 }
-window.loadTestStudents = loadTestStudents;
+
+window.loadStudentsFromSupabase = loadStudentsFromSupabase;
+window.loadTestStudents = loadStudentsFromSupabase;

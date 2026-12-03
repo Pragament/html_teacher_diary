@@ -38,10 +38,20 @@ async function supabaseGet(path) {
 
     const fullUrl = `${url}/rest/v1/${path}`;
 
+    let bearerToken = key;
+    try {
+        if (typeof client.auth?.getSession === 'function') {
+            const { data: { session } } = await client.auth.getSession();
+            if (session && session.access_token) {
+                bearerToken = session.access_token;
+            }
+        }
+    } catch (e) {}
+
     const response = await fetch(fullUrl, {
         headers: {
             'apikey': key,
-            'Authorization': `Bearer ${key}`,
+            'Authorization': `Bearer ${bearerToken}`,
             'Content-Type': 'application/json',
             'Prefer': 'return=representation'
         }
