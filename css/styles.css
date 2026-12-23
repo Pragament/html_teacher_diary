@@ -1503,6 +1503,58 @@ body.dark .day-card .p-home {
     line-height: 1.2;
 }
 
+.landing-email-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: var(--primary, #4f46e5);
+    color: #fff;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-width: 220px;
+    min-height: 48px;
+    padding: 12px 18px;
+    font-size: 15px;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.landing-email-btn:hover:not(:disabled) {
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+}
+
+.landing-email-btn:focus-visible {
+    outline: 3px solid rgba(79, 70, 229, 0.35);
+    outline-offset: 3px;
+}
+
+/* Email first, Google second: the two buttons sit close together. */
+.landing-email-btn + /* "Show PIN" checkbox under the school PIN field */
+.auth-form-group .auth-show-pin {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.auth-form-group .auth-show-pin input[type="checkbox"] {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.landing-google-btn {
+    margin-top: -16px;
+}
+
 .landing-google-btn {
     display: flex;
     align-items: center;

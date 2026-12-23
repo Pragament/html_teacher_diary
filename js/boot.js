@@ -3,6 +3,10 @@ window.App = {
     school: null
 };
 
+// Dev sites must never open the real schools built into config/schools.v1.json and js/env.js.
+// The live site (teacher-diary.technikh.com) and localhost are not affected.
+window.isDevSite = /\.(dev\.technikh\.com|pages\.dev)$/.test(window.location.hostname);
+
 window.isAppReady = false;
 window.appReadyDetail = null;
 
@@ -43,8 +47,7 @@ async function boot() {
         if (schoolDataRaw) {
             try {
                 const storedSchool = JSON.parse(schoolDataRaw);
-                if (storedSchool && storedSchool.schoolCode) {
-                    await verifyAndConnectSchool(storedSchool.schoolCode);
+                if (await reconnectStoredSchool(storedSchool)) {
                     return;
                 }
             } catch (e) { /* ignore */ }
@@ -72,9 +75,8 @@ async function boot() {
         }
     }
 
-    if (storedSchool && storedSchool.schoolCode) {
-        // Verify with remote json
-        await verifyAndConnectSchool(storedSchool.schoolCode);
+    if (await reconnectStoredSchool(storedSchool)) {
+        // Connected again from the saved school PIN connection or school code.
     } else {
         // Check if we are on dashboard or slow_learner without a school, if so, redirect to index
         if (window.location.pathname.endsWith('dashboard.html') || window.location.pathname.endsWith('slow_learner.html')) {
@@ -92,6 +94,117 @@ if (document.readyState === 'loading') {
     boot();
 }
 
+// ----------------------------------------------------------------
+// Two ways to pick the school's Supabase project:
+//  1. School PIN: the same PIN service as Ledger (js/school-connection.js).
+//     Only the project address and public key are saved, never the PIN.
+//  2. School code: config/schools.v1.json (unchanged).
+// ----------------------------------------------------------------
+function isPinSchool(school) {
+    return !!(school && school.connectionType === 'pin');
+}
+
+// Reconnects a school saved in localStorage. Returns true when a connection
+// attempt was made (the code path shows its own errors), false when nothing
+// usable was saved.
+async function reconnectStoredSchool(storedSchool) {
+    if (!storedSchool) return false;
+    if (isPinSchool(storedSchool)) {
+        const connection = window.SchoolConnection ? window.SchoolConnection.restore() : null;
+        if (!connection) {
+            localStorage.removeItem('teacherDiary.school');
+            return false;
+        }
+        connectSupabase(connection.url, connection.anonKey, {
+            connectionType: 'pin',
+            schoolCode: '',
+            schoolName: storedSchool.schoolName || connection.schoolName,
+            connectedAt: storedSchool.connectedAt || new Date().toISOString(),
+            version: 2
+        });
+        return true;
+    }
+    if (storedSchool.schoolCode) {
+        await verifyAndConnectSchool(storedSchool.schoolCode);
+        return true;
+    }
+    return false;
+}
+
+// Shared last step for both ways: make the client, save the school, tell the app.
+function connectSupabase(url, anonKey, school) {
+    if (window.supabase) {
+        window.App.supabase = window.supabase.createClient(url, anonKey);
+    }
+    window.App.school = school;
+    localStorage.setItem('teacherDiary.school', JSON.stringify(school));
+
+    const overlay = document.getElementById('school-code-overlay');
+    if (overlay) overlay.classList.remove('active');
+
+    triggerAppReady({
+        schoolCode: school.schoolCode,
+        schoolName: school.schoolName,
+        connectionType: school.connectionType || 'code'
+    });
+
+    const authSchoolName = document.getElementById('auth-school-name');
+    if (authSchoolName) {
+        authSchoolName.textContent = school.schoolName;
+    }
+
+    if (window._pendingAuthTab) {
+        const authOverlay = document.getElementById('auth-overlay');
+        if (authOverlay) authOverlay.classList.add('active');
+        if (typeof window.switchAuthTab === 'function') window.switchAuthTab(window._pendingAuthTab);
+        window._pendingAuthTab = null;
+    }
+
+    if (window._pendingGoogleLogin) {
+        window._pendingGoogleLogin = false;
+        if (typeof window.handleGoogleSignIn === 'function') {
+            window.handleGoogleSignIn();
+        }
+    }
+}
+
+async function connectWithSchoolPin(pin) {
+    const errorMsg = document.getElementById('school-pin-error');
+    const submitBtn = document.getElementById('school-pin-submit-btn');
+    if (errorMsg) errorMsg.style.display = 'none';
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Connecting...';
+    }
+    try {
+        if (!window.SchoolConnection) throw new Error('School PIN sign-in is not available. Please reload the page.');
+        // retrieve() never puts the PIN or the service's reply in its error message.
+        const connection = await window.SchoolConnection.retrieve(pin);
+        window.SchoolConnection.save(connection);
+        connectSupabase(connection.url, connection.anonKey, {
+            connectionType: 'pin',
+            schoolCode: '',
+            schoolName: connection.schoolName,
+            connectedAt: new Date().toISOString(),
+            version: 2
+        });
+    } catch (err) {
+        if (errorMsg) {
+            errorMsg.textContent = (err && err.message) || 'Unable to connect. Please try again.';
+            errorMsg.style.display = 'block';
+        }
+        const overlay = document.getElementById('school-code-overlay');
+        if (overlay) overlay.classList.add('active');
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Connect';
+        }
+        const pinInput = document.getElementById('school-pin-input');
+        if (pinInput) pinInput.value = '';
+    }
+}
+
 async function verifyAndConnectSchool(code) {
     const overlay = document.getElementById('school-code-overlay');
     const errorMsg = document.getElementById('school-code-error');
@@ -102,6 +215,20 @@ async function verifyAndConnectSchool(code) {
         submitBtn.textContent = 'Connecting...';
     }
     if (errorMsg) errorMsg.style.display = 'none';
+
+    if (window.isDevSite) {
+        if (errorMsg) {
+            errorMsg.textContent = 'School codes are switched off on the dev site, because they open real schools.';
+            errorMsg.style.display = 'block';
+        }
+        if (overlay) overlay.classList.add('active');
+        localStorage.removeItem('teacherDiary.school');
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Connect';
+        }
+        return;
+    }
 
     try {
         const response = await fetch('config/schools.v1.json');
@@ -138,48 +265,15 @@ async function verifyAndConnectSchool(code) {
             return;
         }
 
-        // Initialize Supabase
-        if (window.supabase) {
-            window.App.supabase = window.supabase.createClient(schoolConfig.supabaseUrl, schoolConfig.anonKey);
-        }
-
-        // Store active school state
-        window.App.school = {
+        // A school code replaces any saved school PIN connection.
+        if (window.SchoolConnection) window.SchoolConnection.clear();
+        connectSupabase(schoolConfig.supabaseUrl, schoolConfig.anonKey, {
+            connectionType: 'code',
             schoolCode: code,
             schoolName: schoolConfig.schoolName,
             connectedAt: new Date().toISOString(),
             version: 1
-        };
-
-        localStorage.setItem('teacherDiary.school', JSON.stringify(window.App.school));
-
-        if (overlay) overlay.classList.remove('active');
-        
-        // Notify rest of the app
-        triggerAppReady({ 
-            schoolCode: code, 
-            schoolName: schoolConfig.schoolName 
         });
-
-        // Update the school name in the Auth Overlay
-        const authSchoolName = document.getElementById('auth-school-name');
-        if (authSchoolName) {
-            authSchoolName.textContent = schoolConfig.schoolName;
-        }
-
-        if (window._pendingAuthTab) {
-            const authOverlay = document.getElementById('auth-overlay');
-            if (authOverlay) authOverlay.classList.add('active');
-            if (typeof window.switchAuthTab === 'function') window.switchAuthTab(window._pendingAuthTab);
-            window._pendingAuthTab = null;
-        }
-
-        if (window._pendingGoogleLogin) {
-            window._pendingGoogleLogin = false;
-            if (typeof window.handleGoogleSignIn === 'function') {
-                window.handleGoogleSignIn();
-            }
-        }
 
     } catch (err) {
         console.error("Error connecting to school:", err);
@@ -213,6 +307,37 @@ window.handleSchoolCodeSubmit = function(event) {
     verifyAndConnectSchool(code);
 };
 
+window.handleSchoolPinSubmit = function(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById('school-pin-input');
+    const pin = input ? input.value.trim() : '';
+    if (!pin) {
+        const errorMsg = document.getElementById('school-pin-error');
+        if (errorMsg) {
+            errorMsg.textContent = 'Please enter your school PIN.';
+            errorMsg.style.display = 'block';
+        }
+        return;
+    }
+    connectWithSchoolPin(pin);
+};
+
+window.switchSchoolConnectTab = function(tab) {
+    const usePin = tab !== 'code';
+    const pinForm = document.getElementById('school-pin-form');
+    const codeForm = document.getElementById('school-code-form');
+    const pinTab = document.getElementById('school-tab-pin');
+    const codeTab = document.getElementById('school-tab-code');
+    const subtitle = document.getElementById('school-connect-subtitle');
+    if (pinForm) pinForm.style.display = usePin ? '' : 'none';
+    if (codeForm) codeForm.style.display = usePin ? 'none' : '';
+    if (pinTab) { pinTab.classList.toggle('active', usePin); pinTab.setAttribute('aria-selected', String(usePin)); }
+    if (codeTab) { codeTab.classList.toggle('active', !usePin); codeTab.setAttribute('aria-selected', String(!usePin)); }
+    if (subtitle) subtitle.textContent = usePin ? 'Enter the school PIN from your school administrator' : 'Enter your school code to continue';
+    const input = document.getElementById(usePin ? 'school-pin-input' : 'school-code-input');
+    if (input) input.focus();
+};
+
 window.changeSchool = async function() {
     if (window.App && window.App.supabase) {
         try {
@@ -223,6 +348,7 @@ window.changeSchool = async function() {
     }
 
     localStorage.removeItem('teacherDiary.school');
+    if (window.SchoolConnection) window.SchoolConnection.clear();
     localStorage.removeItem('userRole');
     localStorage.removeItem('cachedProfile');
     localStorage.removeItem('offlineMode');
@@ -246,7 +372,7 @@ window.openLoginFlow = async function(tab = 'login') {
     try {
         const school = JSON.parse(schoolDataRaw);
         window._pendingAuthTab = tab;
-        await verifyAndConnectSchool(school.schoolCode);
+        if (!(await reconnectStoredSchool(school))) throw new Error('No saved school');
         const authOverlay = document.getElementById('auth-overlay');
         if (authOverlay && window.App.supabase) {
             authOverlay.classList.add('active');
@@ -274,7 +400,7 @@ window.startGoogleLoginFlow = async function(event) {
 
     try {
         const school = JSON.parse(schoolDataRaw);
-        await verifyAndConnectSchool(school.schoolCode);
+        if (!(await reconnectStoredSchool(school))) throw new Error('No saved school');
     } catch (error) {
         localStorage.removeItem('teacherDiary.school');
         const schoolOverlay = document.getElementById('school-code-overlay');

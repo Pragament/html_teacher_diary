@@ -33,7 +33,7 @@ function switchAuthTab(tab) {
     const loginBtn = document.getElementById('tab-login-btn');
     const signupBtn = document.getElementById('tab-signup-btn');
     const submitBtn = document.getElementById('auth-submit-btn');
-    const subtitle = document.querySelector('.auth-subtitle');
+    const subtitle = document.getElementById('auth-overlay-subtitle');
     const nameGroup = document.getElementById('register-name-group');
     const subjectGroup = document.getElementById('register-subject-group');
     const nameInput = document.getElementById('auth-name');
@@ -42,7 +42,7 @@ function switchAuthTab(tab) {
         loginBtn.classList.add('active');
         signupBtn.classList.remove('active');
         submitBtn.textContent = 'Sign In';
-        subtitle.textContent = 'Sign in to your Teacher Planner account';
+        if (subtitle) subtitle.textContent = 'Sign in to your Teacher Planner account';
         if (nameGroup) nameGroup.style.display = 'none';
         if (subjectGroup) subjectGroup.style.display = 'none';
         if (nameInput) nameInput.removeAttribute('required');
@@ -50,7 +50,7 @@ function switchAuthTab(tab) {
         loginBtn.classList.remove('active');
         signupBtn.classList.add('active');
         submitBtn.textContent = 'Register Account';
-        subtitle.textContent = 'Create your Teacher Planner account';
+        if (subtitle) subtitle.textContent = 'Create your Teacher Planner account';
         if (nameGroup) nameGroup.style.display = 'block';
         if (subjectGroup) subjectGroup.style.display = 'block';
         if (nameInput) nameInput.setAttribute('required', '');
@@ -235,7 +235,10 @@ async function setupAuthListener() {
                 console.warn('Error fetching initial session:', e);
             }
 
-            const configKey = window.App && window.App.school && window.App.school.schoolCode ? window.App.school.schoolCode : 'default';
+            const activeSchool = window.App && window.App.school;
+            const configKey = activeSchool
+                ? (activeSchool.connectionType === 'pin' ? 'pin:' + (activeSchool.schoolName || '') : (activeSchool.schoolCode || 'default'))
+                : 'default';
             if (!authListenerBound || currentBoundClientConfig !== configKey) {
                 client.auth.onAuthStateChange((event, session) => {
                     // Ignore null-session events that fire before the initial check resolves
@@ -372,14 +375,32 @@ async function handleAuthState(session) {
 
         // Fetch role from DB safely without clobbering existing role on timeout
         let profileInfo = { role: currentSavedRole };
+        const profilePromise = upsertUserProfileAndFetchRole(session);
         try {
             profileInfo = await Promise.race([
-                upsertUserProfileAndFetchRole(session),
+                profilePromise,
                 new Promise(resolve => setTimeout(() => resolve({ role: currentSavedRole }), 1500))
             ]);
         } catch (e) {
             console.warn('Profile fetch timeout/error, retaining role:', e);
         }
+        // On a slow connection the lookup can take longer than 1.5 s (for example a
+        // principal's first sign-in). Apply the real role when it arrives instead of
+        // keeping the 'teacher' fallback until the next reload.
+        profilePromise.then(late => {
+            if (!late || !late.role || late.role === window.currentUserRole) return;
+            window.currentUserRole = late.role;
+            localStorage.setItem('userRole', late.role);
+            try {
+                const cachedNow = JSON.parse(localStorage.getItem('cachedProfile') || 'null');
+                if (cachedNow) {
+                    cachedNow.role = late.role;
+                    localStorage.setItem('cachedProfile', JSON.stringify(cachedNow));
+                }
+            } catch (e) { /* ignore */ }
+            if (userRole) userRole.textContent = late.role.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
+            if (typeof applyRoleBasedUI === 'function') applyRoleBasedUI(late.role);
+        }).catch(() => {});
         window.currentUserRole = profileInfo.role || currentSavedRole;
         localStorage.setItem('userRole', window.currentUserRole);
         

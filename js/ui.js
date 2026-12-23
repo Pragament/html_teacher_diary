@@ -1116,7 +1116,11 @@ async function loadSettingsUI() {
     if (window.App && window.App.school) {
         const schoolNameEl = document.getElementById('settingsSchoolName');
         if (schoolNameEl) {
-            schoolNameEl.textContent = `${window.App.school.schoolName} (${window.App.school.schoolCode})`;
+            const school = window.App.school;
+            // School PIN connections have no school code to show (and the PIN is never shown).
+            schoolNameEl.textContent = school.connectionType === 'pin'
+                ? `${school.schoolName} (school PIN)`
+                : `${school.schoolName} (${school.schoolCode})`;
         }
     }
 

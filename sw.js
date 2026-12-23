@@ -1,4 +1,4 @@
-const CACHE_NAME = 'teacher-diary-v63';
+const CACHE_NAME = 'teacher-diary-v65';
 const ASSETS = [
     './',
     './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
     './config/schools.v1.json',
     './css/styles.css',
     './css/slow_learner.css',
+    './js/school-connection.js',
     './js/boot.js',
     './js/data.js',
     './js/toast.js',
