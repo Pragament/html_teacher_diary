@@ -3,6 +3,10 @@ window.App = {
     school: null
 };
 
+// Dev sites must never open the real schools built into config/schools.v1.json and js/env.js.
+// The live site (teacher-diary.technikh.com) and localhost are not affected.
+window.isDevSite = /\.(dev\.technikh\.com|pages\.dev)$/.test(window.location.hostname);
+
 window.isAppReady = false;
 window.appReadyDetail = null;
 
@@ -102,6 +106,20 @@ async function verifyAndConnectSchool(code) {
         submitBtn.textContent = 'Connecting...';
     }
     if (errorMsg) errorMsg.style.display = 'none';
+
+    if (window.isDevSite) {
+        if (errorMsg) {
+            errorMsg.textContent = 'School codes are switched off on the dev site, because they open real schools.';
+            errorMsg.style.display = 'block';
+        }
+        if (overlay) overlay.classList.add('active');
+        localStorage.removeItem('teacherDiary.school');
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Connect';
+        }
+        return;
+    }
 
     try {
         const response = await fetch('config/schools.v1.json');

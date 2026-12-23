@@ -10,6 +10,9 @@ function getSupabaseClient() {
         return window.App.supabase;
     }
 
+    // The project in env.js is a real school, so dev sites never fall back to it.
+    if (window.isDevSite) return null;
+
     // 2. Legacy fallback path: local dev via env.js
     if (!window.ENV || !window.ENV.SUPABASE_URL || !window.ENV.SUPABASE_KEY) return null;
     
